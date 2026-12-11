@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import axios, { AxiosInstance } from 'axios'
 import { randomUUID } from 'crypto'
+import { HTTP_TIMEOUT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { QueryOptions } from '../../../database/interface/query-options.interface'
 import { TwitCastingApiMovieInfo } from '../../interface/twitcasting-api.interface'
@@ -113,6 +114,7 @@ export class TwitCastingApiService {
       : ''
     this.client = axios.create({
       baseURL: this.BASE_URL,
+      timeout: HTTP_TIMEOUT,
       headers: { authorization },
     })
   }

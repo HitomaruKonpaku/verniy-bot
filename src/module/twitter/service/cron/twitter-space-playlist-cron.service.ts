@@ -35,7 +35,7 @@ export class TwitterSpacePlaylistCronService extends BaseCronService {
   }
 
   protected async onTick() {
-    this.checkSpaces()
+    await this.checkSpaces()
   }
 
   private async getSpaces() {
