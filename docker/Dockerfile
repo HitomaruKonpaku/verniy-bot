@@ -16,9 +16,12 @@ RUN npx tsc --sourceMap false \
     -o -name '*.d.mts' \
     -o -name '*.d.cts' \
     -o -name '*.md' \
-    -o -iname 'license*' \
-    -o -iname 'changelog*' \
-    -o -iname 'history*' \
+    -o -iname 'license' \
+    -o -iname 'license.txt' \
+    -o -iname 'changelog' \
+    -o -iname 'changelog.txt' \
+    -o -iname 'history' \
+    -o -iname 'history.txt' \
     -o -name '.npmignore' \
     -o -name '.eslintrc*' \
     -o -name '.prettierrc*' \
@@ -42,9 +45,6 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NODE_OPTIONS="--max-old-space-size=640"
 
-VOLUME /app/logs
-VOLUME /app/db
-
 COPY docker/docker-entrypoint.sh /
 RUN chmod +x /docker-entrypoint.sh
 
@@ -52,6 +52,10 @@ COPY --from=builder /app/package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 
-RUN node -e "require('sqlite3'); require('./dist/module/discord/constant/discord.constant')"
+RUN LOG_FILE_ENABLED=false node -e "require('sqlite3'); require('./dist/app.module'); require('./dist/module/discord/constant/discord-command.constant')" \
+  && rm -rf /app/logs
+
+VOLUME /app/logs
+VOLUME /app/db
 
 ENTRYPOINT [ "/sbin/tini", "--", "/bin/sh", "/docker-entrypoint.sh" ]
