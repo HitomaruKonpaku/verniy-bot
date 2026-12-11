@@ -1,80 +1,294 @@
+import { mkdirSync } from 'fs'
+import path from 'path'
 import winston, { format } from 'winston'
 import DailyRotateFile from 'winston-daily-rotate-file'
-import { LOGGER_DATE_PATTERN, LOGGER_DIR } from './constant/logger.constant'
+import {
+  LOGGER_DATE_PATTERN,
+  LOGGER_DIR,
+  LOGGER_ERROR_MAX_FILES,
+  LOGGER_ERROR_MAX_SIZE,
+  LOGGER_LEVEL,
+  LOGGER_MAX_FILES,
+  LOGGER_MAX_SIZE,
+  LOGGER_META_MAX_LENGTH,
+  LOGGER_ZIP_ARCHIVE,
+} from './constant/logger.constant'
+
+const VALID_LOG_LEVELS = new Set([
+  'error',
+  'warn',
+  'info',
+  'http',
+  'verbose',
+  'debug',
+  'silly',
+])
+
+const TRUTHY_VALUES = new Set(['true', '1', 'yes', 'on'])
+const FALSY_VALUES = new Set(['false', '0', 'no', 'off'])
+
+interface RotateTransportOptions {
+  level: string
+  dirname: string
+  filename: string
+  datePattern: string
+  maxSize: string | number
+  maxFiles: string | number
+  zippedArchive: boolean
+  auditFile: string
+}
+
+function parseLogLevel(value: string | undefined, fallback: string): string {
+  const normalized = value?.trim().toLowerCase()
+  if (normalized && VALID_LOG_LEVELS.has(normalized)) {
+    return normalized
+  }
+  return fallback
+}
+
+function parseBoolean(value: string | undefined, fallback: boolean): boolean {
+  const normalized = value?.trim().toLowerCase()
+  if (!normalized) {
+    return fallback
+  }
+  if (TRUTHY_VALUES.has(normalized)) {
+    return true
+  }
+  if (FALSY_VALUES.has(normalized)) {
+    return false
+  }
+  return fallback
+}
+
+function parseMaxSize(value: string | undefined, fallback: string | number): string | number {
+  const normalized = value?.trim().toLowerCase().replace(/(kb|mb|gb)$/, (unit) => unit[0])
+  if (!normalized) {
+    return fallback
+  }
+  if (/^\d+[kmg]$/.test(normalized) && Number(normalized.slice(0, -1)) > 0) {
+    return normalized
+  }
+  if (/^\d+$/.test(normalized)) {
+    const bytes = Number(normalized)
+    if (bytes > 0) {
+      return bytes
+    }
+  }
+  return fallback
+}
+
+function parseMaxFiles(value: string | undefined, fallback: string | number): string | number {
+  const normalized = value?.trim().toLowerCase()
+  if (!normalized) {
+    return fallback
+  }
+  if (/^\d+d$/.test(normalized) && Number(normalized.slice(0, -1)) > 0) {
+    return normalized
+  }
+  if (/^\d+$/.test(normalized)) {
+    const count = Number(normalized)
+    if (count > 0) {
+      return count
+    }
+  }
+  return fallback
+}
+
+function parsePositiveInt(value: string | undefined, fallback: number): number {
+  const normalized = value?.trim()
+  if (!normalized) {
+    return fallback
+  }
+  const parsed = Number(normalized)
+  if (Number.isInteger(parsed) && parsed > 0) {
+    return parsed
+  }
+  return fallback
+}
+
+let metaMaxLength = parsePositiveInt(process.env.LOG_META_MAX_LENGTH, LOGGER_META_MAX_LENGTH)
+
+function serializeMetadata(metadata: unknown): string {
+  if (!metadata || (typeof metadata === 'object' && !Object.keys(metadata as Record<string, unknown>).length)) {
+    return ''
+  }
+
+  try {
+    const seen = new WeakSet<object>()
+    const serialized = JSON.stringify(metadata, (...args) => {
+      const value = args[1]
+      if (value instanceof Error) {
+        return {
+          name: value.name,
+          message: value.message,
+          ...(value.stack ? { stack: value.stack } : {}),
+        }
+      }
+      if (typeof value === 'bigint') {
+        return value.toString()
+      }
+      if (typeof value === 'object' && value !== null) {
+        if (seen.has(value)) {
+          return '[Circular]'
+        }
+        seen.add(value)
+      }
+      return value
+    })
+    if (!serialized) {
+      return ''
+    }
+    if (serialized.length > metaMaxLength) {
+      const truncated = serialized.length - metaMaxLength
+      return `${serialized.slice(0, metaMaxLength)}...[truncated ${truncated} chars]`
+    }
+    return serialized
+  } catch {
+    return '[Unserializable metadata]'
+  }
+}
 
 function getPrintFormat() {
   return format.printf((info) => {
+    const meta = serializeMetadata(info.metadata)
+    const messageText = info.message !== undefined && info.message !== null ? String(info.message) : ''
+    const stackText = typeof info.stack === 'string' ? info.stack : ''
+    let headline = messageText
+    if (stackText) {
+      headline = stackText.includes(messageText)
+        ? stackText
+        : `${messageText} ${stackText}`.trim()
+    }
     const content = [
       info.timestamp,
       [
         `[${info.level}]`,
         info.context ? `[${info.context}]` : '',
-        info.message,
+        headline,
       ].filter((v) => v).join(' '),
-      Object.keys(info.metadata).length ? JSON.stringify(info.metadata) : '',
+      meta,
     ].filter((v) => v).join(' | ')
     return content
   })
 }
 
-function getFileName() {
-  return `${process.env.NODE_ENV || 'dev'}.%DATE%`
+function getConsoleLevel(fallback = LOGGER_LEVEL): string {
+  return parseLogLevel(process.env.LOG_CONSOLE_LEVEL || process.env.LOG_LEVEL, fallback)
+}
+
+function getFileLevel(): string {
+  return parseLogLevel(process.env.LOG_FILE_LEVEL || process.env.LOG_LEVEL, LOGGER_LEVEL)
+}
+
+function attachTransportErrorHandler(transport: DailyRotateFile) {
+  const onError = (error: Error) => {
+    process.stderr.write(`[Logger] File transport error: ${error.message}\n`)
+  }
+  transport.on('error', onError)
+  if (transport.logStream) {
+    transport.logStream.on('error', onError)
+  }
+}
+
+function createRotateTransport(options: RotateTransportOptions): DailyRotateFile {
+  const transport = new DailyRotateFile({
+    level: options.level,
+    format: format.combine(getPrintFormat()),
+    datePattern: options.datePattern,
+    dirname: options.dirname,
+    filename: options.filename,
+    maxSize: options.maxSize,
+    maxFiles: options.maxFiles,
+    zippedArchive: options.zippedArchive,
+    auditFile: options.auditFile,
+  })
+  attachTransportErrorHandler(transport)
+  return transport
 }
 
 const consoleTransport = new winston.transports.Console({
-  level: 'info',
+  level: getConsoleLevel(),
   format: format.combine(
     format.colorize(),
     getPrintFormat(),
   ),
 })
 
+const transports: winston.transport[] = [consoleTransport]
+let appFileTransport: DailyRotateFile | null = null
+
+if (parseBoolean(process.env.LOG_FILE_ENABLED, true)) {
+  const envName = process.env.NODE_ENV || 'dev'
+  const logDir = process.env.LOG_DIR?.trim() || LOGGER_DIR
+  const datePattern = process.env.LOG_DATE_PATTERN?.trim() || LOGGER_DATE_PATTERN
+  const zippedArchive = parseBoolean(process.env.LOG_ZIP_ARCHIVE, LOGGER_ZIP_ARCHIVE)
+
+  try {
+    mkdirSync(logDir, { recursive: true })
+
+    appFileTransport = createRotateTransport({
+      level: getFileLevel(),
+      dirname: logDir,
+      filename: `${envName}.%DATE%.log`,
+      datePattern,
+      maxSize: parseMaxSize(process.env.LOG_MAX_SIZE, LOGGER_MAX_SIZE),
+      maxFiles: parseMaxFiles(process.env.LOG_MAX_FILES, LOGGER_MAX_FILES),
+      zippedArchive,
+      auditFile: path.join(logDir, `.${envName}-audit.json`),
+    })
+
+    const errorFileTransport = createRotateTransport({
+      level: 'error',
+      dirname: logDir,
+      filename: `${envName}.%DATE%_error.log`,
+      datePattern,
+      maxSize: parseMaxSize(process.env.LOG_ERROR_MAX_SIZE, LOGGER_ERROR_MAX_SIZE),
+      maxFiles: parseMaxFiles(process.env.LOG_ERROR_MAX_FILES, LOGGER_ERROR_MAX_FILES),
+      zippedArchive,
+      auditFile: path.join(logDir, `.${envName}_error-audit.json`),
+    })
+
+    transports.push(appFileTransport, errorFileTransport)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    process.stderr.write(`[Logger] Failed to initialize file transports: ${message}\n`)
+    appFileTransport = null
+  }
+}
+
 const logger = winston.createLogger({
   format: format.combine(
+    format.errors({ stack: true }),
     format.timestamp(),
-    format.metadata({ fillExcept: ['timestamp', 'level', 'message'] }),
+    format.metadata({ fillExcept: ['timestamp', 'level', 'message', 'stack'] }),
     format((info) => Object.assign(info, { level: info.level.toUpperCase() }))(),
     format((info) => {
-      const metadata = info.metadata as any
-      if (metadata.context) {
+      const metadata = info.metadata as Record<string, unknown>
+      if (metadata?.context) {
         Object.assign(info, { context: metadata.context })
         delete metadata.context
       }
       return info
     })(),
   ),
-  transports: [
-    consoleTransport,
-    new DailyRotateFile({
-      level: 'verbose',
-      format: format.combine(getPrintFormat()),
-      datePattern: LOGGER_DATE_PATTERN,
-      dirname: LOGGER_DIR,
-      filename: `${getFileName()}.log`,
-    }),
-    new DailyRotateFile({
-      level: 'error',
-      format: format.combine(getPrintFormat()),
-      datePattern: LOGGER_DATE_PATTERN,
-      dirname: LOGGER_DIR,
-      filename: `${getFileName()}_error.log`,
-    }),
-    new DailyRotateFile({
-      level: 'silly',
-      format: format.combine(getPrintFormat()),
-      datePattern: LOGGER_DATE_PATTERN,
-      dirname: LOGGER_DIR,
-      filename: `${getFileName()}_all.log`,
-    }),
-  ],
+  transports,
 })
 
 function toggleDebugConsole() {
   consoleTransport.level = 'debug'
 }
 
+function reloadLoggerLevels() {
+  metaMaxLength = parsePositiveInt(process.env.LOG_META_MAX_LENGTH, LOGGER_META_MAX_LENGTH)
+  consoleTransport.level = getConsoleLevel(!process.env.NODE_ENV ? 'debug' : LOGGER_LEVEL)
+  if (appFileTransport) {
+    appFileTransport.level = getFileLevel()
+  }
+}
+
 export {
   logger,
   logger as baseLogger,
   toggleDebugConsole,
+  reloadLoggerLevels,
 }

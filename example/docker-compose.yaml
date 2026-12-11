@@ -10,3 +10,8 @@ services:
       - ./config.yaml:/app/config.yaml
       - ./logs:/app/logs
       - ./db:/app/db
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
