@@ -1,40 +1,61 @@
-# BASE
-FROM node:lts-alpine AS base
-
-RUN apk add --no-cache tini
+# BUILDER
+FROM node:lts-alpine AS builder
 
 WORKDIR /app
 
 COPY package*.json ./
-
-# DEPENDENCIES
-FROM base AS dependencies
-
-RUN npm ci --omit=dev
-
-# BUILDER
-FROM base AS builder
-
 RUN npm ci
 
 COPY . .
 
-RUN npm run build
+RUN npx tsc --sourceMap false \
+  && npm prune --omit=dev \
+  && find node_modules -type f \( \
+    -name '*.map' \
+    -o -name '*.d.ts' \
+    -o -name '*.d.mts' \
+    -o -name '*.d.cts' \
+    -o -name '*.md' \
+    -o -iname 'license' \
+    -o -iname 'license.txt' \
+    -o -iname 'changelog' \
+    -o -iname 'changelog.txt' \
+    -o -iname 'history' \
+    -o -iname 'history.txt' \
+    -o -name '.npmignore' \
+    -o -name '.eslintrc*' \
+    -o -name '.prettierrc*' \
+  \) -delete \
+  && find node_modules -type d \( \
+    -name '__tests__' \
+    -o -name 'docs' \
+    -o -name '.github' \
+  \) -prune -exec rm -rf {} + \
+  && rm -rf node_modules/sqlite3/deps node_modules/sqlite3/src
 
 # RELEASE
-FROM base AS release
+FROM alpine:latest AS release
+
+RUN apk add --no-cache libstdc++ libgcc libatomic tini
+
+COPY --from=builder /usr/local/bin/node /usr/local/bin/node
+
+WORKDIR /app
 
 ENV NODE_ENV=production
-
-VOLUME /app/logs
-VOLUME /app/data
-
-RUN apk add --no-cache bash
+ENV NODE_OPTIONS="--max-old-space-size=640"
 
 COPY docker/docker-entrypoint.sh /
 RUN chmod +x /docker-entrypoint.sh
 
-COPY --from=dependencies /app/node_modules ./node_modules
-COPY --from=builder      /app/dist ./dist
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+
+RUN LOG_FILE_ENABLED=false node -e "require('sqlite3'); require('./dist/app.module'); require('./dist/module/discord/constant/discord-command.constant')" \
+  && rm -rf /app/logs
+
+VOLUME /app/logs
+VOLUME /app/db
 
 ENTRYPOINT [ "/sbin/tini", "--", "/bin/sh", "/docker-entrypoint.sh" ]

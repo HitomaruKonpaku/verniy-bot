@@ -190,31 +190,23 @@ LIMIT 20
     return spaces
   }
 
-  public async getUnknownUserIds(): Promise<string[]> {
+  public async getUnknownUserIds(limit = 20): Promise<string[]> {
+    const safeLimit = Math.max(1, Math.floor(limit))
     const query = `
 WITH twitter_space_user AS (
   SELECT creator_id AS id
   FROM twitter_space
+  WHERE creator_id IS NOT NULL
   UNION
-  SELECT s2.value
-  FROM twitter_space AS s1
-    JOIN json_each(
-      (
-        SELECT host_ids
-        FROM twitter_space
-        WHERE id = s1.id
-      )
-    ) AS s2
+  SELECT s2.value AS id
+  FROM twitter_space AS s1,
+    json_each(s1.host_ids) AS s2
+  WHERE s1.host_ids IS NOT NULL
   UNION
-  SELECT s2.value
-  FROM twitter_space AS s1
-    JOIN json_each(
-      (
-        SELECT speaker_ids
-        FROM twitter_space
-        WHERE id = s1.id
-      )
-    ) AS s2
+  SELECT s2.value AS id
+  FROM twitter_space AS s1,
+    json_each(s1.speaker_ids) AS s2
+  WHERE s1.speaker_ids IS NOT NULL
 )
 SELECT su.id
 FROM twitter_space_user AS su
@@ -225,8 +217,9 @@ WHERE u.id ISNULL
     '1483475471169818625'
   )
 ORDER BY CAST(su.id AS NUMBER)
+LIMIT ?
     `
-    const records = await this.repository.query(query)
+    const records = await this.repository.query(query, [safeLimit])
     const ids = records.map((v) => v.id)
     return ids
   }
