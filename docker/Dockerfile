@@ -43,7 +43,6 @@ COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 
 ENV NODE_ENV=production
-ENV NODE_OPTIONS="--max-old-space-size=640"
 
 COPY docker/docker-entrypoint.sh /
 RUN chmod +x /docker-entrypoint.sh
