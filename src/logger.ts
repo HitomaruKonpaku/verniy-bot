@@ -3,14 +3,12 @@ import path from 'path'
 import winston, { format } from 'winston'
 import DailyRotateFile from 'winston-daily-rotate-file'
 import {
+  LOGGER_CONSOLE_LEVEL,
   LOGGER_DATE_PATTERN,
   LOGGER_DIR,
-  LOGGER_ERROR_MAX_FILES,
   LOGGER_ERROR_MAX_SIZE,
-  LOGGER_LEVEL,
-  LOGGER_MAX_FILES,
+  LOGGER_FILE_LEVEL,
   LOGGER_MAX_SIZE,
-  LOGGER_META_MAX_LENGTH,
   LOGGER_ZIP_ARCHIVE,
 } from './constant/logger.constant'
 
@@ -26,14 +24,15 @@ const VALID_LOG_LEVELS = new Set([
 
 const TRUTHY_VALUES = new Set(['true', '1', 'yes', 'on'])
 const FALSY_VALUES = new Set(['false', '0', 'no', 'off'])
+const UNLIMITED_VALUES = new Set(['0', 'none', 'unlimited', 'off', 'false'])
 
 interface RotateTransportOptions {
   level: string
   dirname: string
   filename: string
   datePattern: string
-  maxSize: string | number
-  maxFiles: string | number
+  maxSize?: string | number
+  maxFiles?: string | number
   zippedArchive: boolean
   auditFile: string
 }
@@ -60,10 +59,16 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
   return fallback
 }
 
-function parseMaxSize(value: string | undefined, fallback: string | number): string | number {
+function parseOptionalMaxSize(
+  value: string | undefined,
+  fallback?: string | number,
+): string | number | undefined {
   const normalized = value?.trim().toLowerCase().replace(/(kb|mb|gb)$/, (unit) => unit[0])
   if (!normalized) {
     return fallback
+  }
+  if (UNLIMITED_VALUES.has(normalized)) {
+    return undefined
   }
   if (/^\d+[kmg]$/.test(normalized) && Number(normalized.slice(0, -1)) > 0) {
     return normalized
@@ -77,10 +82,10 @@ function parseMaxSize(value: string | undefined, fallback: string | number): str
   return fallback
 }
 
-function parseMaxFiles(value: string | undefined, fallback: string | number): string | number {
+function parseOptionalMaxFiles(value: string | undefined): string | number | undefined {
   const normalized = value?.trim().toLowerCase()
-  if (!normalized) {
-    return fallback
+  if (!normalized || UNLIMITED_VALUES.has(normalized)) {
+    return undefined
   }
   if (/^\d+d$/.test(normalized) && Number(normalized.slice(0, -1)) > 0) {
     return normalized
@@ -91,22 +96,22 @@ function parseMaxFiles(value: string | undefined, fallback: string | number): st
       return count
     }
   }
-  return fallback
+  return undefined
 }
 
-function parsePositiveInt(value: string | undefined, fallback: number): number {
-  const normalized = value?.trim()
-  if (!normalized) {
-    return fallback
+function parseOptionalPositiveInt(value: string | undefined): number | undefined {
+  const normalized = value?.trim().toLowerCase()
+  if (!normalized || UNLIMITED_VALUES.has(normalized)) {
+    return undefined
   }
   const parsed = Number(normalized)
   if (Number.isInteger(parsed) && parsed > 0) {
     return parsed
   }
-  return fallback
+  return undefined
 }
 
-let metaMaxLength = parsePositiveInt(process.env.LOG_META_MAX_LENGTH, LOGGER_META_MAX_LENGTH)
+let metaMaxLength: number | undefined = parseOptionalPositiveInt(process.env.LOG_META_MAX_LENGTH)
 
 function serializeMetadata(metadata: unknown): string {
   if (!metadata || (typeof metadata === 'object' && !Object.keys(metadata as Record<string, unknown>).length)) {
@@ -138,7 +143,7 @@ function serializeMetadata(metadata: unknown): string {
     if (!serialized) {
       return ''
     }
-    if (serialized.length > metaMaxLength) {
+    if (metaMaxLength !== undefined && serialized.length > metaMaxLength) {
       const truncated = serialized.length - metaMaxLength
       return `${serialized.slice(0, metaMaxLength)}...[truncated ${truncated} chars]`
     }
@@ -172,12 +177,12 @@ function getPrintFormat() {
   })
 }
 
-function getConsoleLevel(fallback = LOGGER_LEVEL): string {
+function getConsoleLevel(fallback = LOGGER_CONSOLE_LEVEL): string {
   return parseLogLevel(process.env.LOG_CONSOLE_LEVEL || process.env.LOG_LEVEL, fallback)
 }
 
 function getFileLevel(): string {
-  return parseLogLevel(process.env.LOG_FILE_LEVEL || process.env.LOG_LEVEL, LOGGER_LEVEL)
+  return parseLogLevel(process.env.LOG_FILE_LEVEL || process.env.LOG_LEVEL, LOGGER_FILE_LEVEL)
 }
 
 function attachTransportErrorHandler(transport: DailyRotateFile) {
@@ -197,8 +202,8 @@ function createRotateTransport(options: RotateTransportOptions): DailyRotateFile
     datePattern: options.datePattern,
     dirname: options.dirname,
     filename: options.filename,
-    maxSize: options.maxSize,
-    maxFiles: options.maxFiles,
+    ...(options.maxSize !== undefined ? { maxSize: options.maxSize } : {}),
+    ...(options.maxFiles !== undefined ? { maxFiles: options.maxFiles } : {}),
     zippedArchive: options.zippedArchive,
     auditFile: options.auditFile,
   })
@@ -231,8 +236,8 @@ if (parseBoolean(process.env.LOG_FILE_ENABLED, true)) {
       dirname: logDir,
       filename: `${envName}.%DATE%.log`,
       datePattern,
-      maxSize: parseMaxSize(process.env.LOG_MAX_SIZE, LOGGER_MAX_SIZE),
-      maxFiles: parseMaxFiles(process.env.LOG_MAX_FILES, LOGGER_MAX_FILES),
+      maxSize: parseOptionalMaxSize(process.env.LOG_MAX_SIZE, LOGGER_MAX_SIZE),
+      maxFiles: parseOptionalMaxFiles(process.env.LOG_MAX_FILES),
       zippedArchive,
       auditFile: path.join(logDir, `.${envName}-audit.json`),
     })
@@ -242,8 +247,8 @@ if (parseBoolean(process.env.LOG_FILE_ENABLED, true)) {
       dirname: logDir,
       filename: `${envName}.%DATE%_error.log`,
       datePattern,
-      maxSize: parseMaxSize(process.env.LOG_ERROR_MAX_SIZE, LOGGER_ERROR_MAX_SIZE),
-      maxFiles: parseMaxFiles(process.env.LOG_ERROR_MAX_FILES, LOGGER_ERROR_MAX_FILES),
+      maxSize: parseOptionalMaxSize(process.env.LOG_ERROR_MAX_SIZE, LOGGER_ERROR_MAX_SIZE),
+      maxFiles: parseOptionalMaxFiles(process.env.LOG_ERROR_MAX_FILES),
       zippedArchive,
       auditFile: path.join(logDir, `.${envName}_error-audit.json`),
     })
@@ -279,8 +284,8 @@ function toggleDebugConsole() {
 }
 
 function reloadLoggerLevels() {
-  metaMaxLength = parsePositiveInt(process.env.LOG_META_MAX_LENGTH, LOGGER_META_MAX_LENGTH)
-  consoleTransport.level = getConsoleLevel(!process.env.NODE_ENV ? 'debug' : LOGGER_LEVEL)
+  metaMaxLength = parseOptionalPositiveInt(process.env.LOG_META_MAX_LENGTH)
+  consoleTransport.level = getConsoleLevel(!process.env.NODE_ENV ? 'debug' : LOGGER_CONSOLE_LEVEL)
   if (appFileTransport) {
     appFileTransport.level = getFileLevel()
   }
