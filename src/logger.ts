@@ -6,9 +6,7 @@ import {
   LOGGER_CONSOLE_LEVEL,
   LOGGER_DATE_PATTERN,
   LOGGER_DIR,
-  LOGGER_ERROR_MAX_SIZE,
   LOGGER_FILE_LEVEL,
-  LOGGER_MAX_SIZE,
   LOGGER_ZIP_ARCHIVE,
 } from './constant/logger.constant'
 
@@ -186,8 +184,10 @@ function getFileLevel(): string {
 }
 
 function attachTransportErrorHandler(transport: DailyRotateFile) {
+  // Crash if a log file cannot be written, as before: never run without log files
   const onError = (error: Error) => {
     process.stderr.write(`[Logger] File transport error: ${error.message}\n`)
+    throw error
   }
   transport.on('error', onError)
   if (transport.logStream) {
@@ -228,37 +228,33 @@ if (parseBoolean(process.env.LOG_FILE_ENABLED, true)) {
   const datePattern = process.env.LOG_DATE_PATTERN?.trim() || LOGGER_DATE_PATTERN
   const zippedArchive = parseBoolean(process.env.LOG_ZIP_ARCHIVE, LOGGER_ZIP_ARCHIVE)
 
-  try {
-    mkdirSync(logDir, { recursive: true })
+  // Crash at start if the log dir cannot be created: never run without log files
+  mkdirSync(logDir, { recursive: true })
 
-    appFileTransport = createRotateTransport({
-      level: getFileLevel(),
-      dirname: logDir,
-      filename: `${envName}.%DATE%.log`,
-      datePattern,
-      maxSize: parseOptionalMaxSize(process.env.LOG_MAX_SIZE, LOGGER_MAX_SIZE),
-      maxFiles: parseOptionalMaxFiles(process.env.LOG_MAX_FILES),
-      zippedArchive,
-      auditFile: path.join(logDir, `.${envName}-audit.json`),
-    })
+  appFileTransport = createRotateTransport({
+    level: getFileLevel(),
+    dirname: logDir,
+    filename: `${envName}.%DATE%.log`,
+    datePattern,
+    // No size rotation by default: one file per day, gzip only on day change
+    maxSize: parseOptionalMaxSize(process.env.LOG_MAX_SIZE),
+    maxFiles: parseOptionalMaxFiles(process.env.LOG_MAX_FILES),
+    zippedArchive,
+    auditFile: path.join(logDir, `.${envName}-audit.json`),
+  })
 
-    const errorFileTransport = createRotateTransport({
-      level: 'error',
-      dirname: logDir,
-      filename: `${envName}.%DATE%_error.log`,
-      datePattern,
-      maxSize: parseOptionalMaxSize(process.env.LOG_ERROR_MAX_SIZE, LOGGER_ERROR_MAX_SIZE),
-      maxFiles: parseOptionalMaxFiles(process.env.LOG_ERROR_MAX_FILES),
-      zippedArchive,
-      auditFile: path.join(logDir, `.${envName}_error-audit.json`),
-    })
+  const errorFileTransport = createRotateTransport({
+    level: 'error',
+    dirname: logDir,
+    filename: `${envName}.%DATE%_error.log`,
+    datePattern,
+    maxSize: parseOptionalMaxSize(process.env.LOG_ERROR_MAX_SIZE),
+    maxFiles: parseOptionalMaxFiles(process.env.LOG_ERROR_MAX_FILES),
+    zippedArchive,
+    auditFile: path.join(logDir, `.${envName}_error-audit.json`),
+  })
 
-    transports.push(appFileTransport, errorFileTransport)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    process.stderr.write(`[Logger] Failed to initialize file transports: ${message}\n`)
-    appFileTransport = null
-  }
+  transports.push(appFileTransport, errorFileTransport)
 }
 
 const logger = winston.createLogger({
@@ -279,13 +275,19 @@ const logger = winston.createLogger({
   transports,
 })
 
+let debugConsoleForced = false
+
 function toggleDebugConsole() {
+  debugConsoleForced = true
   consoleTransport.level = 'debug'
 }
 
 function reloadLoggerLevels() {
   metaMaxLength = parseOptionalPositiveInt(process.env.LOG_META_MAX_LENGTH)
-  consoleTransport.level = getConsoleLevel(!process.env.NODE_ENV ? 'debug' : LOGGER_CONSOLE_LEVEL)
+  // Keep the console at debug after an env reload if toggleDebugConsole() set it
+  if (!debugConsoleForced) {
+    consoleTransport.level = getConsoleLevel(!process.env.NODE_ENV ? 'debug' : LOGGER_CONSOLE_LEVEL)
+  }
   if (appFileTransport) {
     appFileTransport.level = getFileLevel()
   }
