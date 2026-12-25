@@ -5,6 +5,7 @@ import { baseLogger } from '../../../../logger'
 import { BooleanUtil } from '../../../../util/boolean.util'
 import { HistoryService } from '../../../history/service/history.service'
 import { TwitterApiOptions } from '../../api/interface/twitter-api.interface'
+import { TWITTER_UNKNOWN_USERNAME } from '../../constant/twitter.constant'
 import { TwitterUser } from '../../model/twitter-user.entity'
 import { TwitterEntityUtil } from '../../util/twitter-entity.util'
 import { TwitterUserUtil } from '../../util/twitter-user.util'
@@ -48,6 +49,38 @@ export class TwitterUserControllerService {
       user = await this.saveUser(result)
     }
 
+    return user
+  }
+
+  /**
+   * Fetch a user by id and save it. When Twitter answers with data but has
+   * no user, save a placeholder row so the id is not fetched again.
+   * @param {string} id
+   * @returns {Promise<TwitterUser | null>} null when the answer has no data
+   */
+  public async saveUnknownUser(id: string): Promise<TwitterUser | null> {
+    const data = await this.twitterGraphqlUserService.getUserByRestId(id)
+    if (!data) {
+      return null
+    }
+
+    const result = data.user?.result
+    if (result?.rest_id) {
+      return this.saveUser(result)
+    }
+
+    const user = await this.dbLimiter.key(id).schedule(async () => {
+      const oldUser = await this.twitterUserService.getOneById(id)
+      if (oldUser) {
+        return oldUser
+      }
+      return this.save({
+        id,
+        username: TWITTER_UNKNOWN_USERNAME,
+        isActive: false,
+        updatedAt: Date.now(),
+      })
+    })
     return user
   }
 

@@ -5,6 +5,7 @@ import { BaseCronService } from '../../../../shared/service/base-cron.service'
 import { ConfigVarService } from '../../../config-var/service/config-var.service'
 import { ConfigService } from '../../../config/service/config.service'
 import { TwitterApiOptions } from '../../api/interface/twitter-api.interface'
+import { TWITTER_UNKNOWN_USERNAME } from '../../constant/twitter.constant'
 import { TwitterUser } from '../../model/twitter-user.entity'
 import { TwitterUserControllerService } from '../controller/twitter-user-controller.service'
 import { TwitterUserService } from '../data/twitter-user.service'
@@ -70,6 +71,11 @@ export class TwitterUserCronService extends BaseCronService {
   }
 
   private async checkUser(user: TwitterUser, opts?: TwitterApiOptions) {
+    if (opts?.usePublic && user.username === TWITTER_UNKNOWN_USERNAME) {
+      // Placeholder has no real username; the private pass checks it by id
+      return
+    }
+
     try {
       const newUser = !opts?.usePublic
         ? await this.twitterUserControllerService.getOneByRestId(user.id)

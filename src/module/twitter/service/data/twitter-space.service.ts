@@ -190,7 +190,7 @@ LIMIT 20
     return spaces
   }
 
-  public async getUnknownUserIds(limit = 20): Promise<string[]> {
+  public async getUnknownUserIds(limit = 50): Promise<string[]> {
     const safeLimit = Math.max(1, Math.floor(limit))
     const query = `
 WITH twitter_space_user AS (
@@ -212,11 +212,8 @@ SELECT su.id
 FROM twitter_space_user AS su
   LEFT JOIN twitter_user AS u ON u.id = su.id
 WHERE u.id ISNULL
-  AND su.id NOT IN(
-    '1261213933089652738',
-    '1483475471169818625'
-  )
-ORDER BY CAST(su.id AS NUMBER)
+  AND su.id IS NOT NULL
+ORDER BY RANDOM()
 LIMIT ?
     `
     const records = await this.repository.query(query, [safeLimit])
