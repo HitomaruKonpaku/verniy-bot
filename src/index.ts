@@ -7,7 +7,7 @@ import { logger, toggleDebugConsole } from './logger'
 async function bootstrap() {
   logger.info(Array(50).fill('=').join(''))
 
-  if (!process.env.NODE_ENV) {
+  if (!process.env.NODE_ENV && !process.env.LOG_LEVEL && !process.env.LOG_CONSOLE_LEVEL) {
     toggleDebugConsole()
   }
 

@@ -127,3 +127,22 @@ npm install
    ```bash
    docker compose up -d
    ```
+
+## Logging
+
+Logs rotate into `logs/` (`<env>.YYMMDD.log` and `<env>.YYMMDD_error.log`) by size with gzip archiving enabled by default without deleting old files. Retention caps (`LOG_MAX_FILES`, `LOG_ERROR_MAX_FILES`), metadata truncation (`LOG_META_MAX_LENGTH`), and Docker `json-file` log caps in `example/docker-compose.yaml` are opt-in and disabled unless set. Update `.env` and run `/admin reload environment` to reload log levels and `LOG_META_MAX_LENGTH` at runtime (other `LOG_*` options are read at startup).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `LOG_LEVEL` | `info` (console), `verbose` (file) | Override default level for both console and main file (`error`, `warn`, `info`, `http`, `verbose`, `debug`, `silly`) |
+| `LOG_CONSOLE_LEVEL` | `LOG_LEVEL` or `info` (`debug` if `NODE_ENV` unset) | Override console log level |
+| `LOG_FILE_LEVEL` | `LOG_LEVEL` or `verbose` | Override main file log level |
+| `LOG_FILE_ENABLED` | `true` | Set `false` for stdout-only logging (no log files written) |
+| `LOG_DIR` | `./logs` | Directory for log and audit files |
+| `LOG_DATE_PATTERN` | `YYMMDD` | Date pattern for daily rotation |
+| `LOG_MAX_SIZE` | `10m` | Max main log size before rotating (`k`/`m`/`g`, bytes, or `0`/`unlimited` to disable) |
+| `LOG_MAX_FILES` | `unlimited` | Optional max main log files to keep (count e.g. `14`, or days e.g. `14d`) |
+| `LOG_ERROR_MAX_SIZE` | `5m` | Max error log size before rotating (`k`/`m`/`g`, bytes, or `0`/`unlimited` to disable) |
+| `LOG_ERROR_MAX_FILES` | `unlimited` | Optional max error log files to keep (count or days) |
+| `LOG_ZIP_ARCHIVE` | `true` | Gzip-compress rotated log files |
+| `LOG_META_MAX_LENGTH` | `unlimited` | Optional max serialized metadata characters per log entry |

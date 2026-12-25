@@ -10,3 +10,9 @@ services:
       - ./config.yaml:/app/config.yaml
       - ./logs:/app/logs
       - ./db:/app/db
+    # Optional: cap Docker stdout log size
+    # logging:
+    #   driver: json-file
+    #   options:
+    #     max-size: "10m"
+    #     max-file: "3"
