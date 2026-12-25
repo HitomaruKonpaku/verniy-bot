@@ -36,7 +36,7 @@ RUN npx tsc --sourceMap false \
 # RELEASE
 FROM alpine:latest AS release
 
-RUN apk add --no-cache libstdc++ libgcc libatomic tini
+RUN apk add --no-cache libstdc++ libgcc libatomic tini bash
 
 COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 

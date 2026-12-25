@@ -5,6 +5,6 @@ import axios from 'axios'
  * Requests run through Bottleneck limiters; one hung socket would block them forever.
  * @type {number}
  */
-export const HTTP_TIMEOUT = 15_000
+export const HTTP_TIMEOUT = 30_000
 
 axios.defaults.timeout = HTTP_TIMEOUT
