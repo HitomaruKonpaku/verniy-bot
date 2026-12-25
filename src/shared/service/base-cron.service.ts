@@ -12,6 +12,8 @@ export abstract class BaseCronService {
 
   protected cronJob: CronJob
 
+  private running = false
+
   protected abstract onTick(): void | Promise<void>
 
   public start() {
@@ -23,12 +25,27 @@ export abstract class BaseCronService {
   private initCronJob() {
     this.cronJob = new CronJob(
       this.cronTime,
-      () => this.onTick(),
+      () => this.runTick(),
       null,
       this.cronStartNow,
       this.cronTimeZone,
       null,
       this.cronRunOnInit,
     )
+  }
+
+  private async runTick() {
+    if (this.running) {
+      this.logger.warn('onTick: skipped (previous run still in progress)')
+      return
+    }
+    this.running = true
+    try {
+      await this.onTick()
+    } catch (error) {
+      this.logger.error(`onTick: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      this.running = false
+    }
   }
 }

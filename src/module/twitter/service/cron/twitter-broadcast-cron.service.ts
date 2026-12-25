@@ -33,7 +33,7 @@ export class TwitterBroadcastCronService extends BaseCronService {
   }
 
   protected async onTick() {
-    this.checkBroadcasts()
+    await this.checkBroadcasts()
   }
 
   private async checkBroadcasts() {

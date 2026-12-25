@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import axios, { AxiosInstance } from 'axios'
 import { randomUUID } from 'crypto'
 import { getStories } from 'instagram-stories'
-import { USER_AGENT } from '../../../../constant/app.constant'
+import { HTTP_TIMEOUT, USER_AGENT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { EnvironmentEvent } from '../../../environment/enum/environment-event.enum'
 import { EnvironmentService } from '../../../environment/service/environment.service'
@@ -99,6 +99,7 @@ export class InstagramApiService {
     ].filter((v) => v).join('; ')
 
     this.client = axios.create({
+      timeout: HTTP_TIMEOUT,
       headers: {
         'user-agent': USER_AGENT,
         cookie,

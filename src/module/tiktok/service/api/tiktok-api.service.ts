@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import axios, { AxiosInstance } from 'axios'
 import { randomUUID } from 'crypto'
+import { HTTP_TIMEOUT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { tiktokUserLimiter } from '../../tiktok.limiter'
 import { TiktokProxyService } from './tiktok-proxy.service'
@@ -34,6 +35,7 @@ export class TiktokApiService {
   public initClient() {
     this.client = axios.create({
       baseURL: this.tiktokProxyService.getProxyUrl(),
+      timeout: HTTP_TIMEOUT,
     })
   }
 }

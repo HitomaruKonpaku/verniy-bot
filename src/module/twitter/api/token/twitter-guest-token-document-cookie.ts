@@ -1,6 +1,6 @@
 import axios from 'axios'
 import Bottleneck from 'bottleneck'
-import { USER_AGENT } from '../../../../constant/app.constant'
+import { HTTP_TIMEOUT, USER_AGENT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { TwitterGuestTokenBase } from '../base/twitter-guest-token-base'
 
@@ -18,6 +18,7 @@ export class TwitterGuestTokenDocumentCookie extends TwitterGuestTokenBase {
     const { data } = await axios.request({
       method: 'GET',
       url: 'https://x.com/?mx=2',
+      timeout: HTTP_TIMEOUT,
       headers: {
         'user-agent': USER_AGENT,
       },

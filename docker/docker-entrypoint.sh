@@ -1,2 +1,3 @@
-npm run deploy-commands
-npm start
+#!/bin/sh
+node dist/deploy-commands
+exec node dist/index

@@ -3,6 +3,7 @@ import axios from 'axios'
 import Bottleneck from 'bottleneck'
 import { SpaceV2 } from 'twitter-api-v2'
 
+import { HTTP_TIMEOUT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { ArrayUtil } from '../../../../util/array.util'
 import { AudioSpaceMetadataState } from '../../api/enum/twitter-graphql.enum'
@@ -19,6 +20,10 @@ import { TwitterUserControllerService } from './twitter-user-controller.service'
 @Injectable()
 export class TwitterSpaceControllerService {
   private readonly logger = baseLogger.child({ context: TwitterSpaceControllerService.name })
+
+  private readonly unknownParticipantCooldownMs = 6 * 60 * 60 * 1000
+  private readonly unknownParticipantCooldownMaxSize = 2000
+  private readonly unknownParticipantCooldown = new Map<string, number>()
 
   constructor(
     @Inject(TwitterSpaceService)
@@ -214,7 +219,7 @@ export class TwitterSpaceControllerService {
       return
     }
     try {
-      await axios.head(playlistUrl)
+      await axios.head(playlistUrl, { timeout: HTTP_TIMEOUT })
       await this.updatePlaylistStatus(id, playlistUrl, true)
     } catch (error) {
       if ([400, 401, 404].includes(error.response?.status)) {
@@ -245,9 +250,46 @@ export class TwitterSpaceControllerService {
   // #region participant
 
   public async saveUnknownParticipants() {
-    const userIds = await this.twitterSpaceService.getUnknownUserIds()
-    const result = await Promise.allSettled(userIds.map((userId) => this.twitterUserControllerService.getOneByRestId(userId)))
+    const now = Date.now()
+    this.pruneUnknownParticipantCooldown(now)
+
+    const userIds = await this.twitterSpaceService.getUnknownUserIds(20)
+    const targetIds = userIds.filter((userId) => !this.unknownParticipantCooldown.has(userId))
+    if (!targetIds.length) {
+      return []
+    }
+
+    const result = await Promise.allSettled(targetIds.map(async (userId) => {
+      try {
+        const user = await this.twitterUserControllerService.getOneByRestId(userId)
+        if (!user) {
+          this.recordUnknownParticipantCooldown(userId, now + this.unknownParticipantCooldownMs)
+        }
+        return user
+      } catch (error) {
+        this.recordUnknownParticipantCooldown(userId, now + this.unknownParticipantCooldownMs)
+        throw error
+      }
+    }))
     return result
+  }
+
+  private pruneUnknownParticipantCooldown(now: number) {
+    this.unknownParticipantCooldown.forEach((expiresAt, userId) => {
+      if (expiresAt <= now) {
+        this.unknownParticipantCooldown.delete(userId)
+      }
+    })
+  }
+
+  private recordUnknownParticipantCooldown(userId: string, expiresAt: number) {
+    if (this.unknownParticipantCooldown.size >= this.unknownParticipantCooldownMaxSize) {
+      const oldestKey = this.unknownParticipantCooldown.keys().next().value
+      if (oldestKey) {
+        this.unknownParticipantCooldown.delete(oldestKey)
+      }
+    }
+    this.unknownParticipantCooldown.set(userId, expiresAt)
   }
 
   // #endregion

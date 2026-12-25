@@ -67,10 +67,6 @@ export class TwitterTweetTrackingService extends EventEmitter {
           .sort((a, b) => new Date(a.legacy.created_at).getTime() - new Date(b.legacy.created_at).getTime())
         await Promise.allSettled(newResults.map((result) => limiter.schedule(() => this.handleTweetResult(result))))
       }
-
-      const oldResults = results
-        .filter((v) => v.rest_id && !newTweetIds.includes(v.rest_id))
-      await Promise.allSettled(oldResults.map((result) => this.saveTweetResult(result)))
     } catch (error) {
       this.logger.error(`handleTweetResults: ${error.message}`, { results })
     }
