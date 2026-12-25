@@ -1,7 +1,6 @@
 /* eslint-disable class-methods-use-this */
 
 import axios, { AxiosHeaders, AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios'
-import { HTTP_TIMEOUT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { TwitterApi } from '../twitter.api'
 import { TWITTER_API_URL, TWITTER_PUBLIC_AUTHORIZATION, TWITTER_PUBLIC_AUTHORIZATION_2 } from '../twitter.constant'
@@ -77,10 +76,7 @@ export class TwitterBaseApi {
 
   private createClient(path: string) {
     const baseUrl = [TWITTER_API_URL, path].join('/')
-    const client = axios.create({
-      baseURL: baseUrl,
-      timeout: HTTP_TIMEOUT,
-    })
+    const client = axios.create({ baseURL: baseUrl })
     this.client = client
 
     client.interceptors.request.use(

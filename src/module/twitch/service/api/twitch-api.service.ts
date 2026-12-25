@@ -1,7 +1,6 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common'
 import axios, { AxiosInstance } from 'axios'
 import { randomUUID } from 'crypto'
-import { HTTP_TIMEOUT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { TwitchTokenService } from '../twitch-token.service'
 
@@ -45,8 +44,6 @@ export class TwitchApiService {
       client_id: this.clientId,
       client_secret: this.clientSecret,
       grant_type: 'client_credentials',
-    }, {
-      timeout: HTTP_TIMEOUT,
     })
     return data
   }
@@ -104,7 +101,6 @@ export class TwitchApiService {
   private initClient() {
     this.client = axios.create({
       baseURL: this.BASE_URL,
-      timeout: HTTP_TIMEOUT,
       headers: { 'client-id': this.clientId },
     })
 

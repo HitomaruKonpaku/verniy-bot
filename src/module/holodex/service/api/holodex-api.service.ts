@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common'
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios'
-import { HTTP_TIMEOUT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { HOLODEX_API_URL } from '../../constant/holodex.constant'
 
@@ -58,7 +57,6 @@ export class HolodexApiService {
 
     const client = axios.create({
       baseURL: baseUrl,
-      timeout: HTTP_TIMEOUT,
       headers: { 'x-apikey': key },
     })
     this.client = client

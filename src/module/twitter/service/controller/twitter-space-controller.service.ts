@@ -3,7 +3,6 @@ import axios from 'axios'
 import Bottleneck from 'bottleneck'
 import { SpaceV2 } from 'twitter-api-v2'
 
-import { HTTP_TIMEOUT } from '../../../../constant/app.constant'
 import { baseLogger } from '../../../../logger'
 import { ArrayUtil } from '../../../../util/array.util'
 import { AudioSpaceMetadataState } from '../../api/enum/twitter-graphql.enum'
@@ -219,7 +218,7 @@ export class TwitterSpaceControllerService {
       return
     }
     try {
-      await axios.head(playlistUrl, { timeout: HTTP_TIMEOUT })
+      await axios.head(playlistUrl)
       await this.updatePlaylistStatus(id, playlistUrl, true)
     } catch (error) {
       if ([400, 401, 404].includes(error.response?.status)) {
